@@ -1,0 +1,438 @@
+@import "tailwindcss";
+
+@theme {
+  /* Voice Buddy design tokens — mirrors voicebuddy.com (Palantir-style editorial).
+   * Canonical reference: voicebuddy-website/src/styles/global.css. */
+
+  /* Surfaces — warm cream, never pure white */
+  --color-bg: #fbfaf6;
+  --color-bg-elev: #f6f3ec;
+  --color-bg-soft: #f6f3ec;
+  --color-bg-deep: #0a0a0a;
+
+  /* Ink — true black for headlines, warm greys for body */
+  --color-ink: #0e0e0e;
+  --color-ink-muted: #524e48;
+  --color-ink-faint: #8c867c;
+  --color-ink-quiet: rgba(14, 14, 14, 0.35);
+
+  /* Borders — hairlines, opacity-based */
+  --color-border: rgba(14, 14, 14, 0.18);
+  --color-border-subtle: rgba(14, 14, 14, 0.1);
+  --color-border-soft: rgba(14, 14, 14, 0.06);
+  --color-border-strong: rgba(14, 14, 14, 0.22);
+
+  /* Accent — amber, used RARELY (per MASTER.md). No purple/cyan/pink
+   * gradients anywhere in product chrome; they are anti-patterns. */
+  --color-accent: #b8956a;
+  --color-accent-hover: #9c7a50;
+  --color-accent-soft: #e8dfc9;
+  --color-accent-muted: rgba(184, 149, 106, 0.1);
+
+  /* Anthropic / Claude brand palette — canonical tokens (see memory
+   * feedback-design-palette). Additive: existing --color-bg/accent above are
+   * already warm-Ivory/Kraft-aligned; these expose the exact brand values as
+   * bg-ivory-light, text-slate-dark, bg-book-cloth, bg-error, ring-focus, etc.
+   * for all new UI. */
+  --color-slate-dark: #191919;
+  --color-slate-medium: #262625;
+  --color-slate-light: #40403e;
+  --color-cloud-dark: #666663;
+  --color-cloud-medium: #91918d;
+  --color-cloud-light: #bfbfba;
+  --color-ivory-dark: #e5e4df;
+  --color-ivory-medium: #f0f0eb;
+  --color-ivory-light: #fafaf7;
+  --color-book-cloth: #cc785c;
+  --color-kraft: #d4a27f;
+  --color-manilla: #ebdbbc;
+  --color-focus: #61aaf2;
+  --color-error: #bf4d43;
+
+  /* Legacy aliases for inherited Handy components */
+  --color-text: var(--color-ink);
+  --color-background: var(--color-bg);
+  --color-background-ui: var(--color-ink);
+  --color-logo-primary: var(--color-accent);
+  --color-logo-stroke: var(--color-ink);
+  --color-text-stroke: var(--color-bg);
+  --color-mid-gray: rgba(14, 14, 14, 0.45);
+
+  /* Type stacks */
+  --font-display:
+    "Inter Tight", "Inter", system-ui, -apple-system, "Helvetica Neue", Arial,
+    sans-serif;
+  --font-sans:
+    "Inter", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, monospace;
+}
+
+:root {
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.5;
+  font-weight: 400;
+  color: var(--color-ink);
+  background-color: var(--color-bg);
+
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  -webkit-text-size-adjust: 100%;
+
+  --scrollbar-thumb: rgba(14, 14, 14, 0.18);
+  --scrollbar-thumb-hover: rgba(14, 14, 14, 0.32);
+}
+
+/* Flow Bar overlay surface: fully transparent window background so the pill
+ * floats over the user's desktop. */
+:root[data-surface="flow-bar"],
+:root[data-surface="flow-bar"] body,
+:root[data-surface="flow-bar"] #root {
+  background: transparent !important;
+  background-color: transparent !important;
+}
+
+/* Light mode locked — matches voicebuddy.com homepage. Dark mode disabled by
+ * design until we add a proper theme toggle. */
+
+/* Typography utility classes */
+.font-display {
+  font-family: var(--font-display);
+}
+.font-mono {
+  font-family: var(--font-mono);
+}
+
+/* Scrollbar */
+:root[data-platform="macos"] {
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+
+:root:not([data-platform="macos"]) ::-webkit-scrollbar {
+  width: 14px;
+  height: 14px;
+}
+:root:not([data-platform="macos"]) ::-webkit-scrollbar-track {
+  background: transparent;
+}
+:root:not([data-platform="macos"]) ::-webkit-scrollbar-thumb {
+  background-color: var(--scrollbar-thumb);
+  border-radius: 20px;
+  border: 3px solid transparent;
+  background-clip: content-box;
+  min-height: 32px;
+}
+:root:not([data-platform="macos"]) ::-webkit-scrollbar-thumb:hover {
+  background-color: var(--scrollbar-thumb-hover);
+}
+
+/* ── Hero blob animation (ported from voicebuddy.com hero) ────────────────
+ * Use as an absolute-positioned background inside a `relative` container.
+ * Three drifting SVG ellipses (pink / cyan / purple), a breathing dot
+ * grid, and a soft-light shimmer pass. Pointer-events disabled at the
+ * root .hb-bg so nothing on top loses click-through.
+ */
+.hb-bg {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  overflow: hidden;
+  contain: paint;
+  will-change: transform;
+}
+.hb-mesh {
+  position: absolute;
+  inset: -12%;
+  /* Warm-monochrome breathing field. Pink/cyan/purple AI gradients are
+   * explicitly banned by the website design system (MASTER.md §3). The
+   * amber accent is used at very low opacity so the surface feels alive
+   * without screaming "AI app." */
+  background:
+    radial-gradient(
+      ellipse 42% 38% at 18% 22%,
+      rgba(184, 149, 106, 0.08),
+      transparent 62%
+    ),
+    radial-gradient(
+      ellipse 48% 40% at 88% 78%,
+      rgba(14, 14, 14, 0.04),
+      transparent 58%
+    ),
+    radial-gradient(
+      ellipse 36% 32% at 72% 18%,
+      rgba(232, 223, 201, 0.18),
+      transparent 55%
+    ),
+    linear-gradient(165deg, #fbfaf6 0%, #f6f3ec 45%, #fbfaf6 100%);
+  animation: hb-mesh-drift 36s ease-in-out 0.2s infinite;
+  backface-visibility: hidden;
+  transform: translateZ(0);
+}
+@keyframes hb-mesh-drift {
+  0%,
+  100% {
+    transform: translate(0%, 0%) scale(1) rotate(0deg);
+  }
+  33% {
+    transform: translate(2.5%, -1.5%) scale(1.04) rotate(0.4deg);
+  }
+  66% {
+    transform: translate(-2%, 2%) scale(1.02) rotate(-0.35deg);
+  }
+}
+.hb-svg {
+  position: absolute;
+  right: -8%;
+  bottom: -18%;
+  width: min(110%, 1400px);
+  height: auto;
+  min-height: 70%;
+  opacity: 0.92;
+}
+.hb-blob-group {
+  transform-box: view-box;
+  transform-origin: 88% 82%;
+  backface-visibility: hidden;
+}
+.hb-blob-group--a {
+  animation: hb-blob-a 22s ease-in-out 0.25s infinite;
+}
+.hb-blob-group--b {
+  animation: hb-blob-b 26s ease-in-out 0.25s infinite;
+}
+.hb-blob-group--c {
+  animation: hb-blob-c 19s ease-in-out 0.25s infinite;
+}
+@keyframes hb-blob-a {
+  0%,
+  100% {
+    transform: translate(0, 0) rotate(0deg) scale(1);
+  }
+  50% {
+    transform: translate(-12px, 10px) rotate(2deg) scale(1.03);
+  }
+}
+@keyframes hb-blob-b {
+  0%,
+  100% {
+    transform: translate(0, 0) rotate(0deg) scale(1);
+  }
+  50% {
+    transform: translate(14px, -16px) rotate(-2.5deg) scale(1.04);
+  }
+}
+@keyframes hb-blob-c {
+  0%,
+  100% {
+    transform: translate(0, 0) scale(1);
+  }
+  40% {
+    transform: translate(8px, 12px) scale(1.06);
+  }
+  70% {
+    transform: translate(-10px, -6px) scale(0.98);
+  }
+}
+.hb-grid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(14, 14, 14, 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(14, 14, 14, 0.04) 1px, transparent 1px);
+  background-size: 80px 80px;
+  mask-image: radial-gradient(70% 60% at 50% 40%, #000 28%, transparent 88%);
+  -webkit-mask-image: radial-gradient(
+    70% 60% at 50% 40%,
+    #000 28%,
+    transparent 88%
+  );
+  animation: hb-grid-breathe 14s ease-in-out 0.35s infinite;
+  backface-visibility: hidden;
+}
+@keyframes hb-grid-breathe {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.72;
+  }
+}
+.hb-shimmer {
+  position: absolute;
+  inset: 0;
+  left: 0;
+  right: 0;
+  top: -30%;
+  bottom: -30%;
+  background: linear-gradient(
+    105deg,
+    transparent 0%,
+    transparent 42%,
+    rgba(255, 255, 255, 0.35) 49.5%,
+    rgba(255, 255, 255, 0.45) 50%,
+    rgba(255, 255, 255, 0.35) 50.5%,
+    transparent 58%,
+    transparent 100%
+  );
+  background-size: 220% 100%;
+  background-position: 100% 0;
+  animation: hb-shimmer 22s ease-in-out 1.4s infinite alternate;
+  mix-blend-mode: soft-light;
+  opacity: 0.14;
+  backface-visibility: hidden;
+  pointer-events: none;
+}
+@keyframes hb-shimmer {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: 0% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hb-mesh,
+  .hb-blob-group--a,
+  .hb-blob-group--b,
+  .hb-blob-group--c,
+  .hb-grid,
+  .hb-shimmer {
+    animation: none !important;
+  }
+  .hb-mesh {
+    transform: none;
+  }
+  .hb-bg {
+    transform: none !important;
+    will-change: auto;
+  }
+}
+
+/* Voice Buddy homepage-style waveform animation */
+@keyframes wave-pulse {
+  0%,
+  100% {
+    transform: scaleY(0.3);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+/* Flow Bar expanded-idle "..." indicator — sequential dot pulse */
+@keyframes flow-bar-dot {
+  0%,
+  60%,
+  100% {
+    opacity: 0.25;
+    transform: scale(1);
+  }
+  30% {
+    opacity: 1;
+    transform: scale(1.4);
+  }
+}
+
+/* Briefing surface — staggered fade-in-up. Each section sets
+   --briefing-delay on inline style; the keyframe is shared. */
+@keyframes briefing-fade-in-up {
+  0% {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.briefing-section {
+  opacity: 0;
+  transform: translateY(10px);
+  animation-name: briefing-fade-in-up;
+  animation-duration: 520ms;
+  animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  animation-fill-mode: forwards;
+  animation-delay: var(--briefing-delay, 0ms);
+  will-change: transform, opacity;
+}
+
+@keyframes briefing-progress-fill {
+  0% {
+    width: 0%;
+  }
+  100% {
+    width: 100%;
+  }
+}
+
+.briefing-progress-bar {
+  animation: briefing-progress-fill 700ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes briefing-check-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.15);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.briefing-check-pop {
+  opacity: 0;
+  animation: briefing-check-pop 360ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation-delay: var(--briefing-delay, 650ms);
+}
+
+@keyframes briefing-bar-grow {
+  0% {
+    transform: scaleX(0);
+  }
+  100% {
+    transform: scaleX(1);
+  }
+}
+
+.briefing-bar-grow {
+  transform-origin: left center;
+  transform: scaleX(0);
+  animation: briefing-bar-grow 900ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation-delay: var(--briefing-delay, 0ms);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .briefing-section,
+  .briefing-progress-bar,
+  .briefing-check-pop,
+  .briefing-bar-grow {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}
+
+@layer utilities {
+  .text-stroke {
+    -webkit-text-stroke: 2px var(--color-text-stroke);
+  }
+}
+
+.logo-primary {
+  fill: var(--color-logo-primary);
+}
+.logo-stroke {
+  fill: var(--color-ink);
+  stroke: var(--color-ink);
+  stroke-width: 1;
+}

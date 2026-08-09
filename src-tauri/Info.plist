@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Voice Buddy uses the microphone to capture your voice for dictation. Audio runs through on-device transcription by default.</string>
+  <key>NSAccessibilityUsageDescription</key>
+  <string>Voice Buddy needs Accessibility to capture your hotkey and paste transcribed text into the app you're using.</string>
+  <key>NSAppleEventsUsageDescription</key>
+  <string>Voice Buddy uses Apple Events as a fallback path for keystroke insertion when Accessibility is not available in the focused application.</string>
+  <!-- false = keep a Dock / task-bar icon while running. -->
+  <key>LSUIElement</key>
+  <false/>
+</dict>
+</plist>

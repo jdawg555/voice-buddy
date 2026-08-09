@@ -1,0 +1,49 @@
+name: Build macOS (unsigned)
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install frontend deps
+        run: bun install
+
+      - name: Build unsigned app
+        run: bunx tauri build --bundles app
+        env:
+          CI: true
+
+      - name: Package app
+        run: |
+          APP=$(ls -d src-tauri/target/release/bundle/macos/*.app | head -1)
+          NAME=$(basename "$APP")
+          ditto -c -k --sequesterRsrc --keepParent "$APP" "Voice-Buddy-macOS.zip"
+          echo "Packed $NAME"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Voice-Buddy-macOS
+          path: Voice-Buddy-macOS.zip
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: Voice-Buddy-macOS.zip
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -558,7 +558,9 @@ impl ShortcutAction for TranscribeAction {
                                     let _ = fb.hide();
                                 }
                                 match tauri::async_runtime::spawn_blocking(move || {
-                                    std::thread::sleep(std::time::Duration::from_millis(80));
+                                    // Settle after pill click / chord release so
+                                    // Cmd+V lands in the still-frontmost app.
+                                    std::thread::sleep(std::time::Duration::from_millis(160));
                                     crate::clipboard::paste(paste_text, paste_app)
                                 })
                                 .await

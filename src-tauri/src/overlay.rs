@@ -395,6 +395,19 @@ pub fn emit_flow_bar_idle(app_handle: &AppHandle) {
 /// Flow Bar → done flash after a successful paste.
 pub fn emit_flow_bar_done(app_handle: &AppHandle) {
     emit_flow_bar_phase(app_handle, "done");
+    // Collapse from Rust too — JS flashThenIdle can miss if the webview
+    // restarted mid-session (we see frequent "web content process terminated").
+    let ah = app_handle.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(700));
+        if let Some(audio) = ah.try_state::<std::sync::Arc<crate::managers::audio::AudioRecordingManager>>()
+        {
+            if audio.is_recording() {
+                return;
+            }
+        }
+        emit_flow_bar_idle(&ah);
+    });
 }
 
 /// Flow Bar → error (missing model, transcription failure, etc.).

@@ -108,16 +108,26 @@ const FlowBar = () => {
     listen("history-update-payload", (e: { payload?: { action?: string } }) => {
       if (
         e.payload?.action === "added" &&
-        (phaseRef.current === "transcribing" ||
-          phaseRef.current === "recording")
+        phaseRef.current === "transcribing"
       ) {
         flashThenIdle("done", 650);
       }
     }).then((u) => unsubs.push(u));
 
     listen<boolean>("voice-recording-active", (e) => {
-      if (e.payload) setPhase("recording");
-      else if (phaseRef.current === "recording") setPhase("transcribing");
+      // Don't fight done/error/transcribing — that expand/collapse flicker
+      // is the pill "glitching" after Option+Space / paste.
+      if (e.payload) {
+        if (
+          phaseRef.current === "idle" ||
+          phaseRef.current === "done" ||
+          phaseRef.current === "error"
+        ) {
+          setPhase("recording");
+        }
+      } else if (phaseRef.current === "recording") {
+        setPhase("transcribing");
+      }
     }).then((u) => unsubs.push(u));
 
     listen<{ error_type?: string }>("recording-error", (e) => {

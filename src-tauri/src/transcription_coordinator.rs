@@ -1,13 +1,15 @@
 use crate::actions::ACTION_MAP;
 use crate::managers::audio::AudioRecordingManager;
 use log::{debug, error, warn};
-use std::sync::mpsc::{self, Sender};
+use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
 
 const DEBOUNCE: Duration = Duration::from_millis(30);
+/// Wait before starting bare-Option hold so Option+Space can claim the chord.
+const CHORD_GRACE: Duration = Duration::from_millis(140);
 
 /// Commands processed sequentially by the coordinator thread.
 enum Command {
@@ -32,6 +34,12 @@ enum Stage {
     Idle,
     Recording(String), // binding_id
     Processing,
+}
+
+struct PendingHold {
+    binding_id: String,
+    hotkey_string: String,
+    deadline: Instant,
 }
 
 /// Serialises all transcription lifecycle events through a single thread
@@ -64,8 +72,41 @@ impl TranscriptionCoordinator {
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 let mut stage = Stage::Idle;
                 let mut last_press: Option<(String, Instant)> = None;
+                let mut pending_hold: Option<PendingHold> = None;
 
-                while let Ok(cmd) = rx.recv() {
+                loop {
+                    let cmd = if let Some(pending) = &pending_hold {
+                        let wait = pending
+                            .deadline
+                            .saturating_duration_since(Instant::now());
+                        match rx.recv_timeout(wait) {
+                            Ok(cmd) => cmd,
+                            Err(RecvTimeoutError::Timeout) => {
+                                if let Some(pending) = pending_hold.take() {
+                                    if matches!(stage, Stage::Idle) {
+                                        debug!(
+                                            "Chord grace elapsed; starting hold '{}'",
+                                            pending.binding_id
+                                        );
+                                        start(
+                                            &app,
+                                            &mut stage,
+                                            &pending.binding_id,
+                                            &pending.hotkey_string,
+                                        );
+                                    }
+                                }
+                                continue;
+                            }
+                            Err(RecvTimeoutError::Disconnected) => break,
+                        }
+                    } else {
+                        match rx.recv() {
+                            Ok(cmd) => cmd,
+                            Err(_) => break,
+                        }
+                    };
+
                     match cmd {
                         Command::Input {
                             binding_id,
@@ -86,16 +127,42 @@ impl TranscriptionCoordinator {
 
                             if push_to_talk {
                                 if is_pressed && matches!(stage, Stage::Idle) {
-                                    start(&app, &mut stage, &binding_id, &hotkey_string);
-                                } else if !is_pressed
-                                    && matches!(&stage, Stage::Recording(id) if id == &binding_id)
-                                {
-                                    // Option release only stops a hold take.
-                                    // If we promoted hold → toggle (Option then
-                                    // Space), ignore Option release so toggle stays on.
-                                    stop(&app, &mut stage, &binding_id, &hotkey_string);
+                                    // Defer hold start so Option+Space can take
+                                    // the chord instead of promote-after-hold.
+                                    pending_hold = Some(PendingHold {
+                                        binding_id: binding_id.clone(),
+                                        hotkey_string: hotkey_string.clone(),
+                                        deadline: Instant::now() + CHORD_GRACE,
+                                    });
+                                    debug!(
+                                        "Deferring hold '{}' for {:?}",
+                                        binding_id, CHORD_GRACE
+                                    );
+                                } else if !is_pressed {
+                                    if pending_hold
+                                        .as_ref()
+                                        .is_some_and(|p| p.binding_id == binding_id)
+                                    {
+                                        debug!(
+                                            "Option released before chord grace; cancel pending hold"
+                                        );
+                                        pending_hold = None;
+                                    } else if matches!(&stage, Stage::Recording(id) if id == &binding_id)
+                                    {
+                                        // Option release only stops a hold take.
+                                        stop(&app, &mut stage, &binding_id, &hotkey_string);
+                                    }
                                 }
                             } else if is_pressed {
+                                // Toggle (Option+Space): cancel pending hold and
+                                // start clean as toggle when possible.
+                                if let Some(pending) = pending_hold.take() {
+                                    debug!(
+                                        "Option+Space claimed chord; starting toggle instead of hold '{}'",
+                                        pending.binding_id
+                                    );
+                                }
+
                                 if matches!(stage, Stage::Idle) {
                                     start(&app, &mut stage, &binding_id, &hotkey_string);
                                 } else if matches!(&stage, Stage::Recording(id) if id == &binding_id)
@@ -106,12 +173,17 @@ impl TranscriptionCoordinator {
                                     if is_hold_binding(active_id)
                                         && is_toggle_binding(&binding_id)
                                     {
-                                        // Option already started hold; Space
-                                        // completes Option+Space → stay recording
-                                        // in toggle mode until tapped again.
+                                        // Hold already running; Space completes
+                                        // Option+Space → stay recording in toggle
+                                        // mode until tapped again.
                                         debug!(
                                             "Promoting hold '{active_id}' to toggle '{binding_id}'"
                                         );
+                                        if let Some(audio) =
+                                            app.try_state::<Arc<AudioRecordingManager>>()
+                                        {
+                                            audio.rebind_active_recording(&binding_id);
+                                        }
                                         stage = Stage::Recording(binding_id.clone());
                                     } else {
                                         let active = active_id.clone();
@@ -123,6 +195,7 @@ impl TranscriptionCoordinator {
                             }
                         }
                         Command::StopActive { hotkey_string } => {
+                            pending_hold = None;
                             if let Stage::Recording(active_id) = &stage {
                                 let active = active_id.clone();
                                 debug!(
@@ -136,6 +209,7 @@ impl TranscriptionCoordinator {
                         Command::Cancel {
                             recording_was_active,
                         } => {
+                            pending_hold = None;
                             if !matches!(stage, Stage::Processing)
                                 && (recording_was_active || matches!(stage, Stage::Recording(_)))
                             {

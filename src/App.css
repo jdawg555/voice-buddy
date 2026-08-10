@@ -4,10 +4,10 @@
   /* Voice Buddy design tokens — mirrors voicebuddy.com (Palantir-style editorial).
    * Canonical reference: voicebuddy-website/src/styles/global.css. */
 
-  /* Surfaces — warm cream, never pure white */
-  --color-bg: #fbfaf6;
-  --color-bg-elev: #f6f3ec;
-  --color-bg-soft: #f6f3ec;
+  /* Surfaces — pure white chrome (no cream wash / "cover photo" feel) */
+  --color-bg: #ffffff;
+  --color-bg-elev: #f7f7f7;
+  --color-bg-soft: #f5f5f5;
   --color-bg-deep: #0a0a0a;
 
   /* Ink — true black for headlines, warm greys for body */

@@ -427,6 +427,20 @@ impl AudioRecordingManager {
         Ok(())
     }
 
+    /// Option → Option+Space promotion: keep the same take, rename the owner.
+    pub fn rebind_active_recording(&self, new_binding_id: &str) {
+        let mut state = self.state.lock().unwrap();
+        if let RecordingState::Recording {
+            binding_id: active,
+        } = &mut *state
+        {
+            if active != new_binding_id {
+                debug!("Rebinding active recording '{active}' -> '{new_binding_id}'");
+                *active = new_binding_id.to_string();
+            }
+        }
+    }
+
     pub fn stop_recording(&self, binding_id: &str) -> Option<Vec<f32>> {
         let mut state = self.state.lock().unwrap();
 

@@ -1,6 +1,6 @@
 [package]
 name = "voice_buddy"
-version = "0.1.0"
+version = "0.1.1",
 description = "Voice Buddy — open-source desktop dictation"
 authors = ["Julian Pratt"]
 edition = "2021"

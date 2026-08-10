@@ -27,7 +27,7 @@ export const DebugPaths: React.FC<DebugPathsProps> = ({
           </span>{" "}
           {/* eslint-disable-next-line i18next/no-literal-string */}
           <span className="font-mono text-xs select-text">
-            ~/Library/Application Support/app.voicebuddy.desktop
+            ~/Library/Application Support/voicebuddy
           </span>
         </div>
         <div>
@@ -36,7 +36,7 @@ export const DebugPaths: React.FC<DebugPathsProps> = ({
           </span>{" "}
           {/* eslint-disable-next-line i18next/no-literal-string */}
           <span className="font-mono text-xs select-text">
-            ~/Library/Application Support/app.voicebuddy.desktop/models
+            ~/Library/Application Support/voicebuddy/models
           </span>
         </div>
         <div>
@@ -45,7 +45,7 @@ export const DebugPaths: React.FC<DebugPathsProps> = ({
           </span>{" "}
           {/* eslint-disable-next-line i18next/no-literal-string */}
           <span className="font-mono text-xs select-text">
-            ~/Library/Application Support/app.voicebuddy.desktop/settings_store.json
+            ~/Library/Application Support/voicebuddy/settings_store.json
           </span>
         </div>
       </div>

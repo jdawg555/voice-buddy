@@ -1,10 +1,11 @@
 import { useEffect, useState, useRef } from "react";
-import { Toaster } from "sonner";
+import { Toaster, toast } from "sonner";
 import { useTranslation } from "react-i18next";
 import "./App.css";
 import { Sidebar, SidebarSection, SECTIONS_CONFIG } from "./components/Sidebar";
 import { useSettings } from "./hooks/useSettings";
 import { useSettingsStore } from "./stores/settingsStore";
+import { useModelStore } from "./stores/modelStore";
 import { commands } from "@/bindings";
 import { getLanguageDirection, initializeRTL } from "@/lib/utils/rtl";
 
@@ -38,10 +39,18 @@ function App() {
     Promise.all([
       commands.initializeEnigo(),
       commands.initializeShortcuts(),
-      commands.onboardingMarkComplete(),
-    ]).catch((e) => {
-      console.warn("Failed to initialize:", e);
-    });
+    ])
+      .then(async () => {
+        // First-run / no model: land on Models so dictate isn't a silent fail.
+        const needsModel = await useModelStore.getState().checkFirstRun();
+        if (needsModel) {
+          setCurrentSection("models");
+          toast.message("Download a model to start dictating");
+        }
+      })
+      .catch((e) => {
+        console.warn("Failed to initialize:", e);
+      });
     refreshAudioDevices();
     refreshOutputDevices();
   }, [refreshAudioDevices, refreshOutputDevices]);

@@ -25,7 +25,10 @@ pub fn current_active_app() -> Option<ActiveApp> {
     }
     let app_name = String::from_utf8_lossy(&app_name.stdout).trim().to_string();
     if app_name.is_empty()
+        || app_name.eq_ignore_ascii_case("voicebuddy")
+        || app_name.eq_ignore_ascii_case("voice buddy")
         || app_name == "Voice Buddy"
+        || app_name == "voice-buddy"
         || app_name == "voice_buddy"
         || app_name == "voicebuddy_harmony"
     {
@@ -117,6 +120,7 @@ pub fn current_active_app() -> Option<ActiveApp> {
 
         let lower = app_name.to_lowercase();
         if lower.contains("voicebuddy")
+            || lower.contains("voice-buddy")
             || lower == "voice_buddy.exe"
             || lower == "voicebuddy_harmony.exe"
         {

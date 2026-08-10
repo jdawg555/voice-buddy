@@ -202,9 +202,9 @@ impl HandyKeysState {
         binding_to_hotkey.insert(binding_id.to_string(), id);
         hotkey_to_binding.insert(id, (binding_id.to_string(), hotkey_string.to_string()));
 
-        debug!(
-            "Registered handy-keys shortcut: {} -> {:?}",
-            binding_id, hotkey
+        info!(
+            "Registered handy-keys shortcut: {} -> '{}' ({:?})",
+            binding_id, hotkey_string, hotkey
         );
         Ok(())
     }
@@ -428,8 +428,17 @@ pub fn init_shortcuts(app: &AppHandle) -> Result<(), String> {
     let default_bindings = settings::get_default_settings().bindings;
     let user_settings = settings::load_or_create_app_settings(app);
 
-    // Register all bindings except cancel (which is dynamic)
-    for (id, default_binding) in default_bindings {
+    // Register hold before toggle so Option is live before Option+Space.
+    // (HashMap iteration order is random otherwise.)
+    let mut ids: Vec<String> = default_bindings.keys().cloned().collect();
+    ids.sort_by_key(|id| match id.as_str() {
+        "transcribe" => 0,
+        "transcribe_toggle" => 1,
+        "transcribe_with_post_process" => 2,
+        _ => 3,
+    });
+
+    for id in ids {
         if id == "cancel" {
             continue;
         }
@@ -438,6 +447,9 @@ pub fn init_shortcuts(app: &AppHandle) -> Result<(), String> {
             continue;
         }
 
+        let Some(default_binding) = default_bindings.get(&id).cloned() else {
+            continue;
+        };
         let binding = user_settings
             .bindings
             .get(&id)

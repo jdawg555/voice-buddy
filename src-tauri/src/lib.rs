@@ -54,6 +54,39 @@ use crate::settings::get_settings;
 // We use u8 to store the log::LevelFilter as a number
 pub static FILE_LOG_LEVEL: AtomicU8 = AtomicU8::new(log::LevelFilter::Debug as u8);
 
+/// Best-effort stdout: console logging must never crash the app.
+///
+/// Voice Buddy is often launched from Cursor/`tauri dev`. When that parent
+/// pipe closes, fern's default Stdout target returns an IO error, falls back
+/// to stderr (also dead), then **panics** — which produced the SIGABRT crash
+/// reports (stack: `stop_active`/`cancel` → `log!` → `fern::backup_logging`).
+/// File logs still capture everything.
+struct BestEffortStdout(std::io::Stdout);
+
+impl std::io::Write for BestEffortStdout {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        match self.0.write(buf) {
+            Ok(n) => Ok(n),
+            Err(_) => Ok(buf.len()),
+        }
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        let _ = self.0.flush();
+        Ok(())
+    }
+}
+
+fn console_log_target(console_filter: env_filter::Filter) -> Target {
+    // Custom Dispatch so we own the writer (see BestEffortStdout).
+    // Parent formatter from tauri-plugin-log still prefixes timestamp/level.
+    let dispatch = tauri_plugin_log::fern::Dispatch::new()
+        .chain(Box::new(BestEffortStdout(std::io::stdout())) as Box<dyn std::io::Write + Send>);
+
+    Target::new(TargetKind::Dispatch(dispatch))
+        .filter(move |metadata| console_filter.enabled(metadata))
+}
+
 fn level_filter_from_u8(value: u8) -> log::LevelFilter {
     match value {
         0 => log::LevelFilter::Off,
@@ -476,11 +509,8 @@ pub fn run(cli_args: CliArgs) {
                 .rotation_strategy(RotationStrategy::KeepOne)
                 .clear_targets()
                 .targets([
-                    // Console output respects RUST_LOG environment variable
-                    Target::new(TargetKind::Stdout).filter({
-                        let console_filter = console_filter.clone();
-                        move |metadata| console_filter.enabled(metadata)
-                    }),
+                    // Console output respects RUST_LOG; BrokenPipe-safe (see console_log_target).
+                    console_log_target(console_filter),
                     // File logs respect the user's settings (stored in FILE_LOG_LEVEL atomic)
                     Target::new(if let Some(data_dir) = portable::data_dir() {
                         TargetKind::Folder {

@@ -153,6 +153,7 @@ export const useModelStore = create<ModelsStore>()(
             isFirstRun: false,
             hasAnyModels: true,
           });
+          await commands.onboardingMarkComplete().catch(() => {});
           return true;
         } else {
           set({ error: `Failed to switch to model: ${result.error}` });
@@ -332,9 +333,17 @@ export const useModelStore = create<ModelsStore>()(
             delete state.verifyingModels[modelId];
             delete state.downloadProgress[modelId];
             delete state.downloadStats[modelId];
+            state.hasAnyModels = true;
+            state.isFirstRun = false;
           }),
         );
         get().loadModels();
+        // Auto-select if nothing is active yet so first download is enough.
+        if (!get().currentModel) {
+          void get().selectModel(modelId);
+        } else {
+          void commands.onboardingMarkComplete().catch(() => {});
+        }
       });
 
       listen<{ model_id: string; error: string }>(

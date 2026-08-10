@@ -643,8 +643,8 @@ pub fn run(cli_args: CliArgs) {
                         let scale = monitor.scale_factor();
                         let size = monitor.size();
                         // Start collapsed; FlowBar resizes on hover/record.
-                        let w_logical = 48.0_f64;
-                        let h_logical = 12.0_f64;
+                        let w_logical = 52.0_f64;
+                        let h_logical = 16.0_f64;
                         let x = (size.width as f64 / scale - w_logical) / 2.0;
                         let y = size.height as f64 / scale - h_logical - 120.0;
                         log::info!("[flow-bar] panel pos=({x}, {y}) scale={scale}");
@@ -666,8 +666,8 @@ pub fn run(cli_args: CliArgs) {
                     // Start collapsed — FlowBar resizes this to match the pill
                     // so empty chrome can't steal clicks / activate the app.
                     .size(tauri::Size::Logical(tauri::LogicalSize {
-                        width: 48.0,
-                        height: 12.0,
+                        width: 52.0,
+                        height: 16.0,
                     }))
                     .has_shadow(false)
                     .transparent(true)

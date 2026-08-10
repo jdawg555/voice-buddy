@@ -1,35 +1,27 @@
 import { useEffect, useRef, useState } from "react";
-import { Square, Loader2, Mic, X } from "lucide-react";
+import { Square, Loader2, X, Check } from "lucide-react";
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
-type Phase = "idle" | "recording" | "transcribing" | "done";
+type Phase = "idle" | "recording" | "transcribing" | "done" | "error";
 
-const COLLAPSED = { w: 48, h: 12 };
-const EXPANDED = { w: 176, h: 24 };
-const TRANSCRIBING = { w: 132, h: 24 };
-const DONE = { w: 80, h: 24 };
+// Keep idle large enough to hit. Active size matches Rust apply_flow_bar_size.
+const IDLE = { w: 52, h: 16 };
+const ACTIVE = { w: 152, h: 26 };
 const EXPAND_MS = 200;
+const BAR_COUNT = 8;
 
 function sizeFor(phase: Phase, hovered: boolean): { w: number; h: number } {
-  if (phase === "recording") return EXPANDED;
-  if (phase === "transcribing") return TRANSCRIBING;
-  if (phase === "done") return DONE;
-  if (hovered) return EXPANDED;
-  return COLLAPSED;
+  if (phase === "idle" && !hovered) return IDLE;
+  return ACTIVE;
 }
 
-/**
- * Slim collapsed pill → expands on hover. Window size tracks the pill so
- * empty chrome never steals clicks or activates the main settings window.
- */
 const FlowBar = () => {
   const [phase, setPhase] = useState<Phase>("idle");
   const [statusText, setStatusText] = useState("");
   const [elapsed, setElapsed] = useState(0);
   const [hovered, setHovered] = useState(false);
-  const BAR_COUNT = 8;
   const [levels, setLevels] = useState<number[]>(() =>
     Array(BAR_COUNT).fill(0),
   );
@@ -43,7 +35,7 @@ const FlowBar = () => {
     invoke("suppress_main_activation").catch(() => {});
   };
 
-  const syncWindowSize = (phase: Phase, hovered: boolean, delayCollapse: boolean) => {
+  const resize = (phase: Phase, hovered: boolean, delayCollapse: boolean) => {
     const next = sizeFor(phase, hovered);
     if (resizeTimer.current != null) {
       window.clearTimeout(resizeTimer.current);
@@ -51,27 +43,39 @@ const FlowBar = () => {
     }
     const apply = () => {
       invoke("set_flow_bar_size", { width: next.w, height: next.h }).catch(
-        () => {},
+        (err) => console.warn("[flow-bar] resize failed", err),
       );
     };
-    // Grow immediately; shrink after CSS collapse finishes.
-    if (delayCollapse && next.w <= COLLAPSED.w + 1) {
+    if (delayCollapse && next.w <= IDLE.w + 1) {
       resizeTimer.current = window.setTimeout(apply, EXPAND_MS);
     } else {
       apply();
     }
   };
 
+  const flashThenIdle = (next: Phase, ms: number) => {
+    setPhase(next);
+    window.setTimeout(() => {
+      if (phaseRef.current === next) setPhase("idle");
+    }, ms);
+  };
+
+  const showError = (text: string) => {
+    setStatusText(text);
+    flashThenIdle("error", 2400);
+  };
+
   useEffect(() => {
     const win = getCurrentWindow();
     win.setIgnoreCursorEvents(false).catch(() => {});
+    win.show().catch(() => {});
     suppressMain();
-    syncWindowSize("idle", false, false);
+    resize("idle", false, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
-    syncWindowSize(phase, hovered, phase === "idle" && !hovered);
+    resize(phase, hovered, phase === "idle" && !hovered);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, hovered]);
 
@@ -94,37 +98,42 @@ const FlowBar = () => {
     const unsubs: Array<() => void> = [];
 
     listen<{ phase: Phase; text?: string }>("flow-bar:phase", (e) => {
-      setPhase(e.payload.phase);
-      setStatusText(e.payload.text || "");
-      if (e.payload.phase === "done") {
-        window.setTimeout(() => {
-          if (phaseRef.current === "done") setPhase("idle");
-        }, 800);
-      }
+      const next = e.payload.phase;
+      if (e.payload.text) setStatusText(e.payload.text);
+      if (next === "done") flashThenIdle("done", 650);
+      else if (next === "error") showError(e.payload.text || "error");
+      else setPhase(next);
     }).then((u) => unsubs.push(u));
 
     listen("history-update-payload", (e: { payload?: { action?: string } }) => {
-      if (e.payload?.action === "added") {
-        setPhase("done");
-        window.setTimeout(() => {
-          if (phaseRef.current === "done") setPhase("idle");
-        }, 800);
+      if (
+        e.payload?.action === "added" &&
+        (phaseRef.current === "transcribing" ||
+          phaseRef.current === "recording")
+      ) {
+        flashThenIdle("done", 650);
       }
     }).then((u) => unsubs.push(u));
 
     listen<boolean>("voice-recording-active", (e) => {
-      if (e.payload) {
-        setPhase("recording");
-      } else if (phaseRef.current === "recording") {
-        setPhase("transcribing");
-      }
+      if (e.payload) setPhase("recording");
+      else if (phaseRef.current === "recording") setPhase("transcribing");
+    }).then((u) => unsubs.push(u));
+
+    listen<{ error_type?: string }>("recording-error", (e) => {
+      const t = e.payload?.error_type;
+      if (t === "model_not_selected") showError("need model");
+      else if (t === "transcription_failed") showError("failed");
+      else if (t === "microphone_permission_denied") showError("mic blocked");
+      else if (t === "no_input_device") showError("no mic");
+      else showError("error");
     }).then((u) => unsubs.push(u));
 
     listen<number[]>("mic-level", (e) => {
       const incoming = e.payload || [];
       const next = smoothedRef.current.map((prev, i) => {
-        const t = incoming[i] ?? 0;
-        return prev * 0.6 + t * 0.4;
+        const t = Math.max(0, Math.min(1, incoming[i] ?? 0));
+        return prev * 0.55 + t * 0.45;
       });
       smoothedRef.current = next;
       setLevels(next.slice(0, BAR_COUNT));
@@ -142,7 +151,11 @@ const FlowBar = () => {
   }, [phase]);
 
   const toggle = async () => {
-    if (busyRef.current || phase === "transcribing") return;
+    if (busyRef.current || phase === "transcribing" || phase === "done") return;
+    if (phase === "error") {
+      setPhase("idle");
+      return;
+    }
     busyRef.current = true;
     suppressMain();
     try {
@@ -155,7 +168,7 @@ const FlowBar = () => {
       }
     } catch (err) {
       console.warn("[flow-bar] toggle failed", err);
-      setPhase("idle");
+      showError("error");
     } finally {
       busyRef.current = false;
     }
@@ -171,8 +184,8 @@ const FlowBar = () => {
     setPhase("idle");
   };
 
-  const collapsed = phase === "idle" && !hovered;
-  const shellSize = sizeFor(phase, hovered);
+  const idle = phase === "idle" && !hovered;
+  const shell = sizeFor(phase, hovered);
 
   return (
     <div
@@ -193,7 +206,9 @@ const FlowBar = () => {
             ? "Click to stop"
             : phase === "transcribing"
               ? "Transcribing…"
-              : "Dictate"
+              : phase === "error"
+                ? statusText || "Error"
+                : "Dictate"
         }
         aria-label={
           phase === "recording" ? "Stop dictation" : "Start dictation"
@@ -201,31 +216,29 @@ const FlowBar = () => {
         onClick={() => {
           void toggle();
         }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            void toggle();
+          }
+        }}
         style={{
-          width: shellSize.w - 4,
-          height: shellSize.h - 4,
+          width: Math.max(8, shell.w - 4),
+          height: Math.max(8, shell.h - 4),
           transition: `width ${EXPAND_MS}ms ease-out, height ${EXPAND_MS}ms ease-out`,
         }}
         className={[
           "flex items-center justify-center select-none",
           "rounded-full cursor-pointer",
-          "border border-white/15",
+          "border border-white/14",
           "backdrop-blur-md",
-          "shadow-[0_4px_14px_rgba(0,0,0,0.28)]",
+          "shadow-[0_3px_12px_rgba(0,0,0,0.25)]",
           "outline-none overflow-hidden",
-          phase === "recording"
-            ? "bg-[#1f2230aa] gap-1.5 px-2.5"
-            : "bg-[#0f0f0f66]",
-          collapsed ? "gap-0 px-0" : "gap-1.5 px-2.5",
+          "bg-[#0f0f0fcc]",
+          idle ? "px-0" : "gap-1.5 px-2.5",
         ].join(" ")}
       >
-        {collapsed && (
-          <span className="block w-3.5 h-[2px] rounded-full bg-white/45" />
-        )}
-
-        {phase === "idle" && !collapsed && (
-          <Mic className="w-3 h-3 text-white/75" strokeWidth={2.2} />
-        )}
+        {phase === "idle" && <span className="sr-only">Dictate</span>}
 
         {phase === "recording" && (
           <>
@@ -233,7 +246,7 @@ const FlowBar = () => {
               type="button"
               aria-label="Cancel"
               title="Cancel"
-              className="flex items-center justify-center w-5 h-5 rounded text-white/80 hover:bg-white/10 shrink-0"
+              className="flex items-center justify-center w-5 h-5 rounded text-white/70 hover:bg-white/10 shrink-0"
               onClick={(e) => {
                 e.preventDefault();
                 e.stopPropagation();
@@ -242,16 +255,18 @@ const FlowBar = () => {
             >
               <X className="w-3 h-3" strokeWidth={2.5} />
             </button>
-            <div className="flex items-center gap-[2.5px] h-4 flex-1 justify-center">
+            <div className="flex items-end justify-center gap-[2.5px] h-3.5 flex-1 min-h-[14px]">
               {levels.map((lvl, i) => {
-                const pct = Math.max(15, Math.min(100, lvl * 180));
+                // Pixel heights read clearer than % inside a short flex row.
+                const px = Math.round(3 + Math.min(1, Math.max(0, lvl)) * 11);
                 return (
                   <span
                     key={i}
-                    className="w-[2.5px] bg-white rounded-full"
+                    className="w-[2.5px] rounded-full bg-white/90"
                     style={{
-                      height: `${pct}%`,
-                      transition: "height 50ms linear",
+                      height: `${px}px`,
+                      transition: "height 70ms linear",
+                      opacity: 0.35 + Math.min(1, lvl) * 0.65,
                     }}
                   />
                 );
@@ -274,7 +289,7 @@ const FlowBar = () => {
                 fill="currentColor"
               />
             </button>
-            <span className="font-mono text-[0.62rem] text-white/80 tabular-nums shrink-0">
+            <span className="font-mono text-[0.62rem] text-white/75 tabular-nums shrink-0">
               {String(elapsed).padStart(2, "0")}s
             </span>
           </>
@@ -282,16 +297,20 @@ const FlowBar = () => {
 
         {phase === "transcribing" && (
           <>
-            <Loader2 className="w-3 h-3 text-white animate-spin shrink-0" />
-            <span className="font-mono text-[0.62rem] font-medium text-white uppercase tracking-[0.06em] flex-1 text-center truncate">
-              {statusText || "transcribing"}
+            <Loader2 className="w-3 h-3 text-white/80 animate-spin shrink-0" />
+            <span className="font-mono text-[0.6rem] text-white/75 uppercase tracking-[0.08em] flex-1 text-center truncate">
+              {statusText || "…"}
             </span>
           </>
         )}
 
         {phase === "done" && (
-          <span className="font-mono text-[0.62rem] font-medium text-emerald-300 uppercase tracking-[0.06em] flex-1 text-center">
-            done
+          <Check className="w-3.5 h-3.5 text-white/85" strokeWidth={2.5} />
+        )}
+
+        {phase === "error" && (
+          <span className="font-mono text-[0.6rem] text-white/75 uppercase tracking-[0.06em] truncate px-1">
+            {statusText || "error"}
           </span>
         )}
       </div>

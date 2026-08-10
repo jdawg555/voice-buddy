@@ -340,13 +340,32 @@ fn show_overlay_state(app_handle: &AppHandle, state: &str) {
 }
 
 fn emit_flow_bar_phase(app_handle: &AppHandle, phase: &str) {
+    emit_flow_bar_phase_msg(app_handle, phase, None);
+}
+
+fn emit_flow_bar_phase_msg(app_handle: &AppHandle, phase: &str, text: Option<&str>) {
+    // Drive window geometry from Rust so Option+Space expands even if the
+    // webview hover path is stale / unfocused.
+    let (w, h) = match phase {
+        "idle" => (52.0, 16.0),
+        _ => (152.0, 26.0),
+    };
+    if let Err(e) = crate::commands::apply_flow_bar_size(app_handle, w, h) {
+        log::warn!("[flow-bar] resize for phase '{phase}' failed: {e}");
+    } else {
+        log::info!("[flow-bar] resized to {w}x{h} for phase '{phase}'");
+    }
+
     #[derive(serde::Serialize, Clone)]
     struct PhasePayload<'a> {
         phase: &'a str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        text: Option<&'a str>,
     }
-    let _ = app_handle.emit("flow-bar:phase", PhasePayload { phase });
+    let payload = PhasePayload { phase, text };
+    let _ = app_handle.emit("flow-bar:phase", payload.clone());
     if let Some(w) = app_handle.get_webview_window("flow-bar") {
-        let _ = w.emit("flow-bar:phase", PhasePayload { phase });
+        let _ = w.emit("flow-bar:phase", payload);
     }
 }
 
@@ -368,6 +387,21 @@ pub fn show_processing_overlay(app_handle: &AppHandle) {
     emit_flow_bar_phase(app_handle, "transcribing");
 }
 
+/// Flow Bar → idle (cancel / empty take / explicit reset).
+pub fn emit_flow_bar_idle(app_handle: &AppHandle) {
+    emit_flow_bar_phase(app_handle, "idle");
+}
+
+/// Flow Bar → done flash after a successful paste.
+pub fn emit_flow_bar_done(app_handle: &AppHandle) {
+    emit_flow_bar_phase(app_handle, "done");
+}
+
+/// Flow Bar → error (missing model, transcription failure, etc.).
+pub fn emit_flow_bar_error(app_handle: &AppHandle, text: &str) {
+    emit_flow_bar_phase_msg(app_handle, "error", Some(text));
+}
+
 /// Updates the overlay window position based on current settings
 pub fn update_overlay_position(app_handle: &AppHandle) {
     if let Some(overlay_window) = app_handle.get_webview_window("recording_overlay") {
@@ -383,7 +417,9 @@ pub fn update_overlay_position(app_handle: &AppHandle) {
     }
 }
 
-/// Hides the recording overlay window with fade-out animation
+/// Hides the recording overlay window with fade-out animation.
+/// Does **not** drive Flow Bar phase — callers emit idle / done / error explicitly
+/// so we don't race the "done" flash.
 pub fn hide_recording_overlay(app_handle: &AppHandle) {
     // Always hide the overlay regardless of settings - if setting was changed while recording,
     // we still want to hide it properly
@@ -397,7 +433,6 @@ pub fn hide_recording_overlay(app_handle: &AppHandle) {
             let _ = window_clone.hide();
         });
     }
-    emit_flow_bar_phase(app_handle, "idle");
 }
 
 pub fn emit_levels(app_handle: &AppHandle, levels: &Vec<f32>) {

@@ -1,12 +1,13 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
-import { Cog, History, Info } from "lucide-react";
+import { Cog, History, Info, Box } from "lucide-react";
 import HandyHand from "./icons/HandyHand";
 import {
   GeneralSettings,
   AdvancedSettings,
   HistorySettings,
   AboutSettings,
+  ModelsSettings,
 } from "./settings";
 
 export type SidebarSection = keyof typeof SECTIONS_CONFIG;
@@ -31,6 +32,12 @@ export const SECTIONS_CONFIG = {
     labelKey: "sidebar.general",
     icon: HandyHand,
     component: GeneralSettings,
+    enabled: () => true,
+  },
+  models: {
+    labelKey: "sidebar.models",
+    icon: Box,
+    component: ModelsSettings,
     enabled: () => true,
   },
   advanced: {

@@ -35,14 +35,13 @@ pub fn suppress_main_activation(app: AppHandle) -> Result<(), String> {
 
 /// Resize the flow-bar panel to match the visible pill (tight hitbox).
 /// Anchored to bottom-center of the primary monitor.
-#[tauri::command]
-#[specta::specta]
-pub fn set_flow_bar_size(app: AppHandle, width: f64, height: f64) -> Result<(), String> {
+pub fn apply_flow_bar_size(app: &AppHandle, width: f64, height: f64) -> Result<(), String> {
     let win = app
         .get_webview_window("flow-bar")
         .ok_or_else(|| "flow-bar window missing".to_string())?;
+    // Idle can be short; keep a usable minimum hitbox.
     let width = width.clamp(40.0, 320.0);
-    let height = height.clamp(10.0, 64.0);
+    let height = height.clamp(12.0, 64.0);
 
     let (x, y) = if let Some(monitor) = win.primary_monitor().ok().flatten() {
         let scale = monitor.scale_factor();
@@ -54,11 +53,21 @@ pub fn set_flow_bar_size(app: AppHandle, width: f64, height: f64) -> Result<(), 
         (600.0, 800.0)
     };
 
+    // Always re-show + accept clicks — paste path hides/ignores the panel.
+    let _ = win.set_ignore_cursor_events(false);
+    let _ = win.show();
+
     win.set_size(Size::Logical(LogicalSize { width, height }))
         .map_err(|e| e.to_string())?;
     win.set_position(Position::Logical(LogicalPosition { x, y }))
         .map_err(|e| e.to_string())?;
     Ok(())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn set_flow_bar_size(app: AppHandle, width: f64, height: f64) -> Result<(), String> {
+    apply_flow_bar_size(&app, width, height)
 }
 
 /// Screen cursor position in physical pixels (Flow Bar hit-testing).
@@ -260,8 +269,8 @@ pub fn initialize_shortcuts(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// Pill / UI start. Must share the `transcribe` binding id with Option+Space
-/// — a separate `pill_button` id made stop drop audio ("No samples retrieved").
+/// Pill / UI start. Uses the hold binding id so Option release still works if
+/// the user mixed hotkey + pill; stop goes through `stop_active`.
 #[specta::specta]
 #[tauri::command]
 pub fn record_start(app: AppHandle) -> Result<(), String> {
@@ -270,7 +279,6 @@ pub fn record_start(app: AppHandle) -> Result<(), String> {
     let coordinator = app
         .try_state::<TranscriptionCoordinator>()
         .ok_or_else(|| "TranscriptionCoordinator not initialized".to_string())?;
-    // Pill is always hold (press/release), same as bare Option.
     coordinator.send_input("transcribe", "pill", true, true);
     Ok(())
 }
@@ -283,7 +291,7 @@ pub fn record_stop(app: AppHandle) -> Result<(), String> {
     let coordinator = app
         .try_state::<TranscriptionCoordinator>()
         .ok_or_else(|| "TranscriptionCoordinator not initialized".to_string())?;
-    // Pill is always hold — release stops.
-    coordinator.send_input("transcribe", "pill", false, true);
+    // Stop hold *or* toggle takes — binding id must match the active stage.
+    coordinator.stop_active("pill");
     Ok(())
 }

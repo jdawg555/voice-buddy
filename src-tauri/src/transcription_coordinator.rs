@@ -17,6 +17,10 @@ enum Command {
         is_pressed: bool,
         push_to_talk: bool,
     },
+    /// Stop whatever binding is currently recording (pill click, tray, etc.).
+    StopActive {
+        hotkey_string: String,
+    },
     Cancel {
         recording_was_active: bool,
     },
@@ -118,6 +122,17 @@ impl TranscriptionCoordinator {
                                 }
                             }
                         }
+                        Command::StopActive { hotkey_string } => {
+                            if let Stage::Recording(active_id) = &stage {
+                                let active = active_id.clone();
+                                debug!(
+                                    "StopActive: stopping binding '{active}' via '{hotkey_string}'"
+                                );
+                                stop(&app, &mut stage, &active, &hotkey_string);
+                            } else {
+                                debug!("StopActive ignored: not recording");
+                            }
+                        }
                         Command::Cancel {
                             recording_was_active,
                         } => {
@@ -158,6 +173,19 @@ impl TranscriptionCoordinator {
                 hotkey_string: hotkey_string.to_string(),
                 is_pressed,
                 push_to_talk,
+            })
+            .is_err()
+        {
+            warn!("Transcription coordinator channel closed");
+        }
+    }
+
+    /// Stop the active recording regardless of hold vs toggle binding.
+    pub fn stop_active(&self, hotkey_string: &str) {
+        if self
+            .tx
+            .send(Command::StopActive {
+                hotkey_string: hotkey_string.to_string(),
             })
             .is_err()
         {

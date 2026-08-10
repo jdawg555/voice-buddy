@@ -11,7 +11,8 @@ use crate::settings::{
 use crate::shortcut;
 use crate::tray::{change_tray_icon, TrayIconState};
 use crate::utils::{
-    self, show_processing_overlay, show_recording_overlay, show_transcribing_overlay,
+    self, emit_flow_bar_done, emit_flow_bar_error, emit_flow_bar_idle, show_processing_overlay,
+    show_recording_overlay, show_transcribing_overlay,
 };
 use crate::TranscriptionCoordinator;
 use ferrous_opencc::{config::BuiltinConfig, OpenCC};
@@ -291,6 +292,22 @@ impl ShortcutAction for TranscribeAction {
         let start_time = Instant::now();
         debug!("TranscribeAction::start called for binding: {}", binding_id);
 
+        let settings = get_settings(app);
+        if settings.selected_model.trim().is_empty() {
+            warn!("Dictate blocked: no transcription model selected");
+            let _ = app.emit(
+                "recording-error",
+                RecordingErrorEvent {
+                    error_type: "model_not_selected".to_string(),
+                    detail: Some(
+                        "Download a model in Settings → Models before dictating.".to_string(),
+                    ),
+                },
+            );
+            emit_flow_bar_error(app, "need model");
+            return;
+        }
+
         // Load model in the background
         let tm = app.state::<Arc<TranscriptionManager>>();
         let rm = app.state::<Arc<AudioRecordingManager>>();
@@ -315,7 +332,6 @@ impl ShortcutAction for TranscribeAction {
         let _ = app.emit("voice-recording-active", true);
 
         // Get the microphone mode to determine audio feedback timing
-        let settings = get_settings(app);
         let is_always_on = settings.always_on_microphone;
         debug!("Microphone mode - always_on: {}", is_always_on);
 
@@ -382,6 +398,12 @@ impl ShortcutAction for TranscribeAction {
                 } else {
                     "unknown"
                 };
+                let label = match error_type {
+                    "microphone_permission_denied" => "mic blocked",
+                    "no_input_device" => "no mic",
+                    _ => "mic error",
+                };
+                emit_flow_bar_error(app, label);
                 let _ = app.emit(
                     "recording-error",
                     RecordingErrorEvent {
@@ -389,6 +411,8 @@ impl ShortcutAction for TranscribeAction {
                         detail: Some(err),
                     },
                 );
+            } else {
+                emit_flow_bar_idle(app);
             }
         }
 
@@ -440,7 +464,9 @@ impl ShortcutAction for TranscribeAction {
                 if samples.is_empty() {
                     debug!("Recording produced no audio samples; skipping persistence");
                     utils::hide_recording_overlay(&ah);
+                    emit_flow_bar_idle(&ah);
                     change_tray_icon(&ah, TrayIconState::Idle);
+                    let _ = ah.emit("voice-recording-active", false);
                 } else {
                     // Save WAV concurrently with transcription
                     let sample_count = samples.len();
@@ -510,6 +536,7 @@ impl ShortcutAction for TranscribeAction {
 
                             if processed.final_text.is_empty() {
                                 utils::hide_recording_overlay(&ah);
+                                emit_flow_bar_idle(&ah);
                                 change_tray_icon(&ah, TrayIconState::Idle);
                                 let _ = ah.emit("voice-recording-active", false);
                             } else {
@@ -540,17 +567,24 @@ impl ShortcutAction for TranscribeAction {
                                         info!(
                                             "pasted transcript into foreground app ({} chars)",
                                             final_text.chars().count()
-                                        )
+                                        );
+                                        emit_flow_bar_done(&ah);
                                     }
                                     Ok(Err(e)) => {
                                         error!("paste failed: {e}");
                                         let _ = ah.emit("paste-error", e);
+                                        emit_flow_bar_error(&ah, "paste failed");
                                     }
-                                    Err(e) => error!("paste task panicked: {e}"),
+                                    Err(e) => {
+                                        error!("paste task panicked: {e}");
+                                        emit_flow_bar_error(&ah, "paste failed");
+                                    }
                                 }
+                                // emit_flow_bar_* already shows + re-enables clicks;
+                                // belt-and-suspenders in case emit path no-ops.
                                 if let Some(fb) = ah.get_webview_window("flow-bar") {
-                                    let _ = fb.show();
                                     let _ = fb.set_ignore_cursor_events(false);
+                                    let _ = fb.show();
                                 }
                                 if let Err(e) = ah.emit("voice-transcript-ready", &final_text) {
                                     error!("Failed to emit voice-transcript-ready: {}", e);
@@ -558,7 +592,7 @@ impl ShortcutAction for TranscribeAction {
                             }
                         }
                         Err(err) => {
-                            debug!("Global Shortcut Transcription error: {}", err);
+                            error!("Transcription error: {}", err);
                             // Save entry with empty text so user can retry
                             if wav_saved {
                                 if let Err(save_err) = hm.save_entry(
@@ -573,13 +607,31 @@ impl ShortcutAction for TranscribeAction {
                             }
                             utils::hide_recording_overlay(&ah);
                             change_tray_icon(&ah, TrayIconState::Idle);
+                            let _ = ah.emit("voice-recording-active", false);
+                            let label = if err.to_string().contains("Model is not loaded")
+                                || err.to_string().contains("Model not found")
+                            {
+                                "need model"
+                            } else {
+                                "failed"
+                            };
+                            emit_flow_bar_error(&ah, label);
+                            let _ = ah.emit(
+                                "recording-error",
+                                RecordingErrorEvent {
+                                    error_type: "transcription_failed".to_string(),
+                                    detail: Some(err.to_string()),
+                                },
+                            );
                         }
                     }
                 }
             } else {
                 debug!("No samples retrieved from recording stop");
                 utils::hide_recording_overlay(&ah);
+                emit_flow_bar_idle(&ah);
                 change_tray_icon(&ah, TrayIconState::Idle);
+                let _ = ah.emit("voice-recording-active", false);
             }
         });
 

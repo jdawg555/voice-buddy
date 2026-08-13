@@ -701,6 +701,8 @@ impl TranscriptionManager {
             result.text
         };
 
+        debug!("ASR raw text: {:?}", corrected_result);
+
         // Filter out filler words and hallucinations
         let filtered_result = filter_transcription_output(
             &corrected_result,
@@ -723,7 +725,10 @@ impl TranscriptionManager {
         let final_result = filtered_result;
 
         if final_result.is_empty() {
-            info!("Transcription result is empty");
+            info!(
+                "Transcription result is empty (raw={:?})",
+                corrected_result
+            );
         } else {
             info!("Transcription result: {}", final_result);
         }

@@ -83,18 +83,13 @@ impl TranscriptionCoordinator {
                             Ok(cmd) => cmd,
                             Err(RecvTimeoutError::Timeout) => {
                                 if let Some(pending) = pending_hold.take() {
-                                    if matches!(stage, Stage::Idle) {
-                                        debug!(
-                                            "Chord grace elapsed; starting hold '{}'",
-                                            pending.binding_id
-                                        );
-                                        start(
-                                            &app,
-                                            &mut stage,
-                                            &pending.binding_id,
-                                            &pending.hotkey_string,
-                                        );
-                                    }
+                                    // Capture already started on press. Grace
+                                    // ending means this is a real hold, not a
+                                    // chord or accidental tap.
+                                    debug!(
+                                        "Chord grace elapsed; committed hold '{}' ({})",
+                                        pending.binding_id, pending.hotkey_string
+                                    );
                                 }
                                 continue;
                             }
@@ -127,15 +122,29 @@ impl TranscriptionCoordinator {
 
                             if push_to_talk {
                                 if is_pressed && matches!(stage, Stage::Idle) {
-                                    // Defer hold start so Option+Space can take
-                                    // the chord instead of promote-after-hold.
+                                    // Start capturing immediately. Waiting for
+                                    // CHORD_GRACE before opening the mic ate
+                                    // ~140ms + mic-init (~80–130ms) off the
+                                    // front of every hold — short takes then
+                                    // arrived as ~0.5s of audio padded with
+                                    // silence and Parakeet returned empty.
+                                    // Option+Space still claims the chord
+                                    // during grace (promote-to-toggle). A
+                                    // release during grace aborts so a stray
+                                    // Option tap doesn't paste.
+                                    start(
+                                        &app,
+                                        &mut stage,
+                                        &binding_id,
+                                        &hotkey_string,
+                                    );
                                     pending_hold = Some(PendingHold {
                                         binding_id: binding_id.clone(),
                                         hotkey_string: hotkey_string.clone(),
                                         deadline: Instant::now() + CHORD_GRACE,
                                     });
                                     debug!(
-                                        "Deferring hold '{}' for {:?}",
+                                        "Hold '{}' started; chord grace {:?}",
                                         binding_id, CHORD_GRACE
                                     );
                                 } else if !is_pressed {
@@ -144,9 +153,13 @@ impl TranscriptionCoordinator {
                                         .is_some_and(|p| p.binding_id == binding_id)
                                     {
                                         debug!(
-                                            "Option released before chord grace; cancel pending hold"
+                                            "Option released before chord grace; aborting hold"
                                         );
                                         pending_hold = None;
+                                        if matches!(stage, Stage::Recording(_)) {
+                                            crate::utils::cancel_current_operation(&app);
+                                            stage = Stage::Idle;
+                                        }
                                     } else if matches!(&stage, Stage::Recording(id) if id == &binding_id)
                                     {
                                         // Option release only stops a hold take.

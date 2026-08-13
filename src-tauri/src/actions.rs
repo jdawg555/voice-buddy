@@ -464,7 +464,7 @@ impl ShortcutAction for TranscribeAction {
                 if samples.is_empty() {
                     debug!("Recording produced no audio samples; skipping persistence");
                     utils::hide_recording_overlay(&ah);
-                    emit_flow_bar_idle(&ah);
+                    emit_flow_bar_error(&ah, "too short");
                     change_tray_icon(&ah, TrayIconState::Idle);
                     let _ = ah.emit("voice-recording-active", false);
                 } else {
@@ -536,7 +536,7 @@ impl ShortcutAction for TranscribeAction {
 
                             if processed.final_text.is_empty() {
                                 utils::hide_recording_overlay(&ah);
-                                emit_flow_bar_idle(&ah);
+                                emit_flow_bar_error(&ah, "too short");
                                 change_tray_icon(&ah, TrayIconState::Idle);
                                 let _ = ah.emit("voice-recording-active", false);
                             } else {

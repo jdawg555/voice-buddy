@@ -103,3 +103,57 @@ impl VoiceActivityDetector for SmoothedVad {
         self.temp_out.clear();
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::audio_toolkit::vad::{VadFrame, VoiceActivityDetector};
+
+    struct ScriptedVad {
+        decisions: Vec<bool>,
+        idx: usize,
+    }
+
+    impl VoiceActivityDetector for ScriptedVad {
+        fn push_frame<'a>(&'a mut self, frame: &'a [f32]) -> Result<VadFrame<'a>> {
+            let voice = self.decisions.get(self.idx).copied().unwrap_or(false);
+            self.idx += 1;
+            if voice {
+                Ok(VadFrame::Speech(frame))
+            } else {
+                Ok(VadFrame::Noise)
+            }
+        }
+    }
+
+    fn frame() -> Vec<f32> {
+        vec![0.1; 8]
+    }
+
+    fn collect(decisions: &[bool], onset: usize) -> Vec<bool> {
+        let inner = ScriptedVad {
+            decisions: decisions.to_vec(),
+            idx: 0,
+        };
+        let mut vad = SmoothedVad::new(Box::new(inner), 4, 2, onset);
+        let f = frame();
+        decisions
+            .iter()
+            .map(|_| matches!(vad.push_frame(&f).unwrap(), VadFrame::Speech(_)))
+            .collect()
+    }
+
+    #[test]
+    fn single_voice_frame_does_not_open_speech_when_onset_is_two() {
+        // A one-frame burst (very short word against a conservative VAD)
+        // must not open speech — hangover never starts.
+        let speech = collect(&[true, false, false], 2);
+        assert_eq!(speech, vec![false, false, false]);
+    }
+
+    #[test]
+    fn two_consecutive_voice_frames_open_speech() {
+        let speech = collect(&[true, true, true], 2);
+        assert_eq!(speech, vec![false, true, true]);
+    }
+}

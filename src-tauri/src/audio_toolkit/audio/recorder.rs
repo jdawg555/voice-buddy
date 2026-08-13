@@ -528,7 +528,14 @@ fn run_consumer(
         if cmd.is_none() {
             match sample_rx.recv_timeout(Duration::from_millis(50)) {
                 Ok(AudioChunk::Samples(raw)) => {
-                    // ---------- denoise (optional) -------------------------- //
+                    // Drop idle chunks immediately. Always-on / leftover
+                    // streams used to FFT + emit to 3 webviews on every
+                    // chunk; if the UI lagged, the unbounded sample
+                    // channel grew without bound.
+                    if !recording {
+                        continue;
+                    }
+
                     let samples: &[f32] = if let Some(d) = denoiser.as_mut() {
                         denoised_buf.clear();
                         d.push(&raw, &mut denoised_buf);
@@ -537,7 +544,6 @@ fn run_consumer(
                         &raw
                     };
 
-                    // ---------- spectrum processing ------------------------- //
                     if let Some(buckets) = visualizer.feed(samples) {
                         if let Some(cb) = &level_cb {
                             cb(buckets);
@@ -547,7 +553,7 @@ fn run_consumer(
                     frame_resampler.push(samples, &mut |frame: &[f32]| {
                         handle_frame(
                             frame,
-                            recording,
+                            true,
                             &vad,
                             &mut processed_samples,
                             &mut raw_samples,

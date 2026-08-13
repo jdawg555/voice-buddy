@@ -99,8 +99,6 @@ fn set_mute(mute: bool) {
     }
 }
 
-const WHISPER_SAMPLE_RATE: usize = 16000;
-
 /* ──────────────────────────────────────────────────────────────── */
 
 #[derive(Clone, Debug)]
@@ -493,16 +491,7 @@ impl AudioRecordingManager {
                     }
                 }
 
-                // Pad if very short
-                let s_len = samples.len();
-                // debug!("Got {} samples", s_len);
-                if s_len < WHISPER_SAMPLE_RATE && s_len > 0 {
-                    let mut padded = samples;
-                    padded.resize(WHISPER_SAMPLE_RATE * 5 / 4, 0.0);
-                    Some(padded)
-                } else {
-                    Some(samples)
-                }
+                Some(prepare_transcription_samples(samples))
             }
             _ => None,
         }
@@ -537,5 +526,38 @@ impl AudioRecordingManager {
                 }
             }
         }
+    }
+}
+
+/// Samples as captured. Do **not** pad short takes with trailing silence —
+/// Parakeet TDT treats that as "nothing was said" and returns empty
+/// (real failure: 8160 samples padded to 20000 → empty transcript).
+pub(crate) fn prepare_transcription_samples(samples: Vec<f32>) -> Vec<f32> {
+    samples
+}
+
+#[cfg(test)]
+mod tests {
+    use super::prepare_transcription_samples;
+
+    #[test]
+    fn short_take_is_not_silence_padded() {
+        // 0.51s at 16kHz — the empty-transcript takes from 2026-08-13.
+        let samples = vec![0.1_f32; 8160];
+        let out = prepare_transcription_samples(samples);
+        assert_eq!(out.len(), 8160);
+        assert!(out.iter().all(|&s| s == 0.1));
+    }
+
+    #[test]
+    fn empty_take_stays_empty() {
+        assert!(prepare_transcription_samples(Vec::new()).is_empty());
+    }
+
+    #[test]
+    fn longer_take_is_unchanged() {
+        let samples = vec![0.2_f32; 48_000];
+        let out = prepare_transcription_samples(samples);
+        assert_eq!(out.len(), 48_000);
     }
 }
